@@ -79,13 +79,17 @@ describe("M3 SQL migration security invariants", () => {
     expect(sql).not.toMatch(/CREATE POLICY/i);
   });
 
-  it("makes every SECURITY DEFINER function set search_path empty and revoke PUBLIC execute", () => {
+  it("makes every SECURITY DEFINER function set search_path empty and revoke PUBLIC, anon, and authenticated execute", () => {
     for (const name of DEFINER_FUNCTIONS) {
       const fn = new RegExp(
         `CREATE OR REPLACE FUNCTION public\\.${name}\\([\\s\\S]*?SECURITY DEFINER[\\s\\S]*?SET search_path = ''`,
       );
       expect(sql, name).toMatch(fn);
-      expect(sql).toMatch(new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\(`));
+      expect(sql).toMatch(
+        new RegExp(
+          `REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC, anon, authenticated`,
+        ),
+      );
     }
   });
 
@@ -128,5 +132,26 @@ describe("M3 SQL migration security invariants", () => {
     expect(sql).toContain("realtime.send");
     expect(sql).toContain("'bill:' || NEW.slug");
     expect(sql).toContain("jsonb_build_object('version', NEW.version)");
+  });
+
+  it("builds slugs from at least 128 random bits", () => {
+    const slugStart = sql.indexOf("CREATE OR REPLACE FUNCTION public.itemize_random_slug");
+    const slugEnd = sql.indexOf("CREATE OR REPLACE FUNCTION public.itemize_random_token");
+    const slugFn = sql.slice(slugStart, slugEnd);
+    expect(slugFn).toMatch(/gen_random_bytes\(\s*16\s*\)/);
+    expect(slugFn).not.toContain("gen_random_uuid()");
+    expect(sql).toContain("CREATE EXTENSION pgcrypto WITH SCHEMA extensions");
+  });
+
+  it("pins parent_item_id and applies_to_item_id to the same bill", () => {
+    expect(sql).toContain("CONSTRAINT items_bill_id_id_unique UNIQUE (bill_id, id)");
+    expect(sql).toMatch(
+      /CONSTRAINT items_parent_same_bill\s+FOREIGN KEY \(bill_id, parent_item_id\)\s+REFERENCES public\.items \(bill_id, id\)/,
+    );
+    expect(sql).toMatch(
+      /CONSTRAINT charges_item_same_bill\s+FOREIGN KEY \(bill_id, applies_to_item_id\)\s+REFERENCES public\.items \(bill_id, id\)/,
+    );
+    expect(sql).toContain("parent_item_id must belong to the same bill");
+    expect(sql).toContain("applies_to_item_id must belong to the same bill");
   });
 });

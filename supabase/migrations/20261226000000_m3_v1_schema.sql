@@ -21,6 +21,29 @@ $$;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
+-- pgcrypto in the extensions schema (Supabase default; created locally too)
+-- ---------------------------------------------------------------------------
+CREATE SCHEMA IF NOT EXISTS extensions;
+
+DO $$
+DECLARE
+  v_schema text;
+BEGIN
+  SELECT n.nspname
+    INTO v_schema
+    FROM pg_catalog.pg_extension e
+    JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+   WHERE e.extname = 'pgcrypto';
+
+  IF v_schema IS NULL THEN
+    CREATE EXTENSION pgcrypto WITH SCHEMA extensions;
+  ELSIF v_schema <> 'extensions' THEN
+    ALTER EXTENSION pgcrypto SET SCHEMA extensions;
+  END IF;
+END
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Tables
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.bills (
@@ -80,7 +103,7 @@ CREATE TABLE IF NOT EXISTS public.items (
   line_total_cents integer NOT NULL,
   kind text NOT NULL DEFAULT 'item',
   tax_category text,
-  parent_item_id uuid REFERENCES public.items (id) ON DELETE CASCADE,
+  parent_item_id uuid,
   unsure boolean NOT NULL DEFAULT false,
   confirmed_by_payer boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
@@ -88,7 +111,12 @@ CREATE TABLE IF NOT EXISTS public.items (
   CONSTRAINT items_kind_check CHECK (kind IN ('item', 'discount')),
   CONSTRAINT items_tax_category_check CHECK (
     tax_category IS NULL OR tax_category IN ('food', 'liquor', 'other')
-  )
+  ),
+  CONSTRAINT items_bill_id_id_unique UNIQUE (bill_id, id),
+  CONSTRAINT items_parent_same_bill
+    FOREIGN KEY (bill_id, parent_item_id)
+    REFERENCES public.items (bill_id, id)
+    ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS items_bill_id_idx ON public.items (bill_id);
@@ -101,7 +129,7 @@ CREATE TABLE IF NOT EXISTS public.charges (
   label text NOT NULL,
   amount_cents integer NOT NULL,
   applies_to text NOT NULL DEFAULT 'all',
-  applies_to_item_id uuid REFERENCES public.items (id) ON DELETE SET NULL,
+  applies_to_item_id uuid,
   unsure boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
   CONSTRAINT charges_kind_check CHECK (
@@ -114,7 +142,11 @@ CREATE TABLE IF NOT EXISTS public.charges (
   CONSTRAINT charges_item_target CHECK (
     (applies_to = 'item' AND applies_to_item_id IS NOT NULL)
     OR (applies_to <> 'item' AND applies_to_item_id IS NULL)
-  )
+  ),
+  CONSTRAINT charges_item_same_bill
+    FOREIGN KEY (bill_id, applies_to_item_id)
+    REFERENCES public.items (bill_id, id)
+    ON DELETE SET NULL (applies_to_item_id)
 );
 
 CREATE INDEX IF NOT EXISTS charges_bill_id_idx ON public.charges (bill_id);
@@ -305,15 +337,10 @@ VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+  -- 16 random bytes = 128 bits, encoded as 22-char base64url without padding.
   SELECT pg_catalog.translate(
     pg_catalog.rtrim(
-      pg_catalog.encode(
-        pg_catalog.decode(
-          pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', ''),
-          'hex'
-        ),
-        'base64'
-      ),
+      pg_catalog.encode(extensions.gen_random_bytes(16), 'base64'),
       '='
     ),
     '+/',
@@ -542,6 +569,14 @@ BEGIN
   END IF;
   FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(p_items)
   LOOP
+    IF NULLIF(v_item->>'parent_item_id', '') IS NOT NULL AND NOT EXISTS (
+      SELECT 1
+        FROM public.items
+       WHERE id = (v_item->>'parent_item_id')::uuid
+         AND bill_id = p_bill_id
+    ) THEN
+      RAISE EXCEPTION 'parent_item_id must belong to the same bill';
+    END IF;
     INSERT INTO public.items (
       bill_id, position, name, quantity, line_total_cents, kind,
       tax_category, parent_item_id, unsure, confirmed_by_payer
@@ -579,6 +614,14 @@ BEGIN
   END IF;
   FOR v_charge IN SELECT value FROM pg_catalog.jsonb_array_elements(p_charges)
   LOOP
+    IF NULLIF(v_charge->>'applies_to_item_id', '') IS NOT NULL AND NOT EXISTS (
+      SELECT 1
+        FROM public.items
+       WHERE id = (v_charge->>'applies_to_item_id')::uuid
+         AND bill_id = p_bill_id
+    ) THEN
+      RAISE EXCEPTION 'applies_to_item_id must belong to the same bill';
+    END IF;
     INSERT INTO public.charges (
       bill_id, kind, label, amount_cents, applies_to, applies_to_item_id, unsure
     ) VALUES (
@@ -1425,54 +1468,55 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
--- Function grants: revoke PUBLIC, grant only the roles that need each RPC
+-- Function grants: revoke PUBLIC and the direct anon/authenticated defaults
+-- that Supabase applies, then grant only the intended RPCs.
 -- ---------------------------------------------------------------------------
-REVOKE ALL ON FUNCTION public.bill_events_immutable() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.covers_enforce_fr12() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.broadcast_bill_changed() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_sha256(text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_random_slug() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_random_token() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_lock_bill(text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_require_payer(uuid, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_require_participant(uuid, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_resolve_actor(uuid, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_assert_can_act_for(uuid, uuid, uuid, boolean) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_commit(uuid, uuid, text, jsonb) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_insert_items(uuid, jsonb) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_insert_charges(uuid, jsonb) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.itemize_bill_payload(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.bill_events_immutable() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.covers_enforce_fr12() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.broadcast_bill_changed() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_sha256(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_random_slug() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_random_token() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_lock_bill(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_require_payer(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_require_participant(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_resolve_actor(uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_assert_can_act_for(uuid, uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_commit(uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_insert_items(uuid, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_insert_charges(uuid, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.itemize_bill_payload(uuid) FROM PUBLIC, anon, authenticated;
 
-REVOKE ALL ON FUNCTION public.create_bill(text, integer, text, integer, integer, integer, jsonb, jsonb) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.get_bill(text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.join_bill(text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.add_participant(text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.remove_participant(text, text, uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.edit_items(text, text, jsonb) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.edit_charges(text, text, jsonb) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.set_tip(text, text, text, integer) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.share_bill(text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.claim_item(text, uuid, uuid, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.leave_item(text, uuid, uuid, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.cover_participant(text, uuid, uuid, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.uncover_participant(text, uuid, uuid, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.expand_item(text, uuid, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.consume_scan_quota(text, integer, integer) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.cleanup_scan_usage() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.create_bill(text, integer, text, integer, integer, integer, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.get_bill(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.join_bill(text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.add_participant(text, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.remove_participant(text, text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.edit_items(text, text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.edit_charges(text, text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.set_tip(text, text, text, integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.share_bill(text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.claim_item(text, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.leave_item(text, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.cover_participant(text, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.uncover_participant(text, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.expand_item(text, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.consume_scan_quota(text, integer, integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.cleanup_scan_usage() FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.get_bill(text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.join_bill(text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.add_participant(text, text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.remove_participant(text, text, uuid) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.edit_items(text, text, jsonb) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.edit_charges(text, text, jsonb) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.set_tip(text, text, text, integer) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.share_bill(text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.claim_item(text, uuid, uuid, text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.leave_item(text, uuid, uuid, text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.cover_participant(text, uuid, uuid, text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.uncover_participant(text, uuid, uuid, text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.expand_item(text, uuid, text, text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_bill(text) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.join_bill(text, text) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.add_participant(text, text, text) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.remove_participant(text, text, uuid) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.edit_items(text, text, jsonb) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.edit_charges(text, text, jsonb) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.set_tip(text, text, text, integer) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.share_bill(text, text) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.claim_item(text, uuid, uuid, text, text) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.leave_item(text, uuid, uuid, text, text) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.cover_participant(text, uuid, uuid, text, text) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.uncover_participant(text, uuid, uuid, text, text) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.expand_item(text, uuid, text, text) TO anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION public.create_bill(text, integer, text, integer, integer, integer, jsonb, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.consume_scan_quota(text, integer, integer) TO service_role;

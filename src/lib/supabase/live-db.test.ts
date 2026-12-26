@@ -34,6 +34,24 @@ describe.skipIf(!live)("live Postgres M3 RPCs", () => {
     await admin.query("CREATE SCHEMA public");
     await admin.query("GRANT ALL ON SCHEMA public TO CURRENT_USER");
     await admin.query("GRANT USAGE ON SCHEMA public TO PUBLIC");
+    await admin.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+          CREATE ROLE anon NOLOGIN;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+          CREATE ROLE authenticated NOLOGIN;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+          CREATE ROLE service_role NOLOGIN;
+        END IF;
+      END
+      $$;
+    `);
+    await admin.query(
+      "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role",
+    );
     const sql = readFileSync(
       join(process.cwd(), "supabase/migrations/20261226000000_m3_v1_schema.sql"),
       "utf8",
@@ -89,6 +107,87 @@ describe.skipIf(!live)("live Postgres M3 RPCs", () => {
     expect(payload).not.toContain("participant_token_hash");
     expect(payload).not.toContain(created.payer_token);
     expect(created.slug.length).toBeGreaterThanOrEqual(22);
+    const slugFn = await admin.query(
+      `SELECT pg_get_functiondef('public.itemize_random_slug()'::regprocedure) AS def`,
+    );
+    expect(String(slugFn.rows[0].def)).toMatch(/gen_random_bytes\(\s*16\s*\)/);
+  });
+
+  it("denies anon execute on server-only RPCs and internal helpers even with Supabase-style default privileges", async () => {
+    const created = await createBill();
+    await admin.query("SET ROLE anon");
+    try {
+      await expect(
+        admin.query(
+          `SELECT public.create_bill($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)`,
+          ["Eve", 100, "percent", 0, 100, 0, "[]", "[]"],
+        ),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(
+        admin.query(`SELECT public.consume_scan_quota($1, 1, 10)`, ["a".repeat(64)]),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(admin.query(`SELECT public.cleanup_scan_usage()`)).rejects.toThrow(
+        /permission denied/i,
+      );
+      await expect(
+        admin.query(`SELECT public.itemize_commit($1, $2, $3, $4::jsonb)`, [
+          created.bill_id,
+          created.payer_participant_id,
+          "forged",
+          "{}",
+        ]),
+      ).rejects.toThrow(/permission denied/i);
+    } finally {
+      await admin.query("RESET ROLE");
+    }
+  });
+
+  it("rejects parent_item_id and applies_to_item_id from another bill", async () => {
+    const billA = await createBill();
+    const billB = await createBill();
+    const itemsB = (
+      await admin.query(`SELECT public.get_bill($1) AS result`, [billB.slug])
+    ).rows[0].result.items as Array<{ id: string }>;
+    const foreignItemId = itemsB[0]!.id;
+
+    await expect(
+      admin.query(`SELECT public.edit_items($1, $2, $3::jsonb)`, [
+        billA.slug,
+        billA.payer_token,
+        JSON.stringify([
+          {
+            name: "Linked",
+            quantity: 1,
+            line_total_cents: 500,
+            parent_item_id: foreignItemId,
+          },
+        ]),
+      ]),
+    ).rejects.toThrow(/parent_item_id must belong to the same bill/);
+
+    await expect(
+      admin.query(`SELECT public.edit_charges($1, $2, $3::jsonb)`, [
+        billA.slug,
+        billA.payer_token,
+        JSON.stringify([
+          {
+            kind: "discount",
+            label: "Off one item",
+            amount_cents: 100,
+            applies_to: "item",
+            applies_to_item_id: foreignItemId,
+          },
+        ]),
+      ]),
+    ).rejects.toThrow(/applies_to_item_id must belong to the same bill/);
+
+    await expect(
+      admin.query(
+        `INSERT INTO public.items (bill_id, position, name, quantity, line_total_cents, parent_item_id)
+         VALUES ($1, 99, 'Cross', 1, 100, $2)`,
+        [billA.bill_id, foreignItemId],
+      ),
+    ).rejects.toThrow(/items_parent_same_bill|foreign key/i);
   });
 
   it("stops guests from acting as each other and stops non-payers from editing", async () => {
