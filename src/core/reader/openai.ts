@@ -7,9 +7,12 @@ import {
 } from "./contract";
 import { bytesToBase64, parseModelJson } from "./normalize";
 
+import { DEFAULT_READER_TIMEOUT_MS } from "./timeout";
+
 export interface OpenAIReaderOptions {
   apiKey: string;
   fetchFn?: typeof fetch;
+  timeoutMs?: number;
 }
 
 export function createOpenAIReader(options: OpenAIReaderOptions): ReceiptReader {
@@ -17,6 +20,7 @@ export function createOpenAIReader(options: OpenAIReaderOptions): ReceiptReader 
     throw new Error("OPENAI_API_KEY is required for the OpenAI receipt reader");
   }
   const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_READER_TIMEOUT_MS;
 
   return {
     provider: "openai",
@@ -52,6 +56,7 @@ export function createOpenAIReader(options: OpenAIReaderOptions): ReceiptReader 
             },
           },
         }),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!response.ok) {
         throw new Error(`OpenAI receipt read failed with status ${response.status}`);
