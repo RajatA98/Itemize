@@ -8,16 +8,17 @@ One person pays a restaurant bill, photographs the receipt and shares a link. Ev
 
 ## Where it stands (2026-12-25)
 
-**Planning. There is no application code yet.** Don't assume a framework, folder layout or test command exists.
+**v1 scope, stack, and plan are approved and active.** Rajat approved them on 2026-12-25. Build M0 onward on a branch; Rajat merges.
 
 | Phase | Status |
 |---|---|
 | Understand | Done: `factory/artifacts/PROBLEM_SUMMARY.md` |
 | Requirements | Done: `factory/artifacts/PRD.md` |
-| Technology research | **In progress.** Questions: `PRESEARCH_QUESTIONS.md`. Done so far: `research/RECEIPT_READING.md` |
-| Decide, Plan, Build, Review, Security, Ship | Not started |
-
-Files in `factory/artifacts/` marked "Not Started" are empty placeholders.
+| Technology research | Done: `factory/artifacts/PRESEARCH.md`, `research/RECEIPT_READING.md` |
+| Decide | Done: `factory/artifacts/LOCKED_DECISIONS.md` |
+| Plan | Done: `factory/artifacts/PROJECT_PLAN.md` |
+| Build | **Active.** v1 is scan and split only. Follow the milestones in `PROJECT_PLAN.md`. |
+| Review, Security, Ship | Not started |
 
 ## Decided
 
@@ -27,22 +28,14 @@ These were settled after the PRD was written. Where they differ from it, follow 
 - For the owner and friends. Not a business.
 - Lowest running cost wins when options are otherwise close.
 - The phone's camera takes the photo. An AI model called from the server may read it.
-
-## Leaning, not decided
-
-Ask the owner before building on these.
-
-- **Receipt reader:** test Claude Haiku 5.5 and GPT-6 Luna on about 20 real receipts, then keep the better one.
-- **Stack:** the README names TypeScript, Next.js and Supabase. It has not been checked against the requirements.
-- **Smaller first version:** hold back automatic payment confirmation and the friends list, and drop the supplier invoice test (FR-42).
-- **Sign-in:** only the payer signs in; everyone else joins by typing a name.
-- **Open product questions:** PRD section 7.
+- **v1 is scan and split only.** No accounts, no payment links, no payment tracking.
+- **Stack:** Next.js (App Router, TypeScript, Tailwind) on Vercel Hobby, with Supabase Free.
+- **Starting receipt reader:** Gemini 3.1 Flash-Lite free tier. Manual entry works with no key. Claude Haiku 5.5 and GPT-6 Luna swap in with `RECEIPT_READER_PROVIDER`.
+- Shared items split evenly. The README says "any ratio"; the PRD is right.
 
 ## Next step
 
-1. The owner collects about 20 receipt photos.
-2. Run the test plan in `research/RECEIPT_READING.md`.
-3. Continue the other sections of `PRESEARCH_QUESTIONS.md`: payment app links, hosting, data, live updates, privacy.
+Follow `factory/artifacts/PROJECT_PLAN.md`. Keep the split calculator and receipt reader standalone. Write the failing test first for money logic.
 
 ## Rules that must hold
 
@@ -56,7 +49,6 @@ Ask the owner before building on these.
 ## How to work
 
 - Read the PRD before changing behaviour. Refer to requirements by number, such as FR-18.
-- Do not start building the app until the owner has approved the technology choices and a plan.
 - Write the failing test first, especially for anything involving money.
 - Work on a branch and leave merging to the owner.
 - Never add `Co-Authored-By` lines to commits.
