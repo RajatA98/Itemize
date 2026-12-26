@@ -156,6 +156,7 @@ export interface Database {
       item_claims: { Row: ClaimRow };
       covers: { Row: CoverRow };
       bill_events: { Row: BillEventRow };
+      scan_usage: { Row: { day: string; scope: string; count: number } };
     };
     Functions: {
       create_bill: {

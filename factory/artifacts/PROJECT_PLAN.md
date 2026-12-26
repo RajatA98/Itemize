@@ -98,6 +98,7 @@ Each milestone ends on a branch with tests passing and a pull request for Rajat 
 - **Done when:** tests pass against a local or test Supabase, and broadcast is checked on a fresh UTC day.
 
 ### M4. Scan, review and create table
+Status: in progress on a branch.
 - Start screen: **Scan receipt / Create table** or **Join a table**.
 - Passcode prompt, saved in `localStorage`.
 - `/api/scan` with passcode check, per-IP limit, daily cap, in-memory processing, photo discarded.
@@ -106,6 +107,7 @@ Each milestone ends on a branch with tests passing and a pull request for Rajat 
 - **Done when:** a real receipt photo on a phone becomes a checked bill that can be shared, and manual entry works with no AI key set.
 
 ### M5. Share, join and live split
+Status: in progress on a branch.
 - Share screen with link and QR code.
 - Join by name, with `participant_token` in `localStorage`.
 - Live bill: claim, expand, **Share with [name]**, leave, cover, payer adds or removes diners.
@@ -114,6 +116,7 @@ Each milestone ends on a branch with tests passing and a pull request for Rajat 
 - **Done when:** several phones on one bill see each other's claims live.
 
 ### M6. Breakdown, history and deploy
+Status: in progress on a branch.
 - Per-person breakdown and the "who owes what" summary (FR-19, FR-25).
 - Bill history view (FR-34).
 - Daily keepalive cron.

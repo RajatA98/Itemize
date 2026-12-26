@@ -17,7 +17,7 @@ One person pays a restaurant bill, photographs the receipt and shares a link. Ev
 | Technology research | Done: `factory/artifacts/PRESEARCH.md`, `research/RECEIPT_READING.md` |
 | Decide | Done: `factory/artifacts/LOCKED_DECISIONS.md` |
 | Plan | Done: `factory/artifacts/PROJECT_PLAN.md` |
-| Build | **Active.** M0–M2 are on `main`. M3 (database, security, live updates) is in progress on a branch. Follow `PROJECT_PLAN.md`. |
+| Build | **Active.** M0–M3 are on `main`. M4–M6 (scan, live split, breakdown, keepalive) are in progress on a branch. Follow `PROJECT_PLAN.md`. |
 | Review, Security, Ship | Not started |
 
 ## Decided
@@ -35,7 +35,7 @@ These were settled after the PRD was written. Where they differ from it, follow 
 
 ## Next step
 
-Follow `factory/artifacts/PROJECT_PLAN.md`. Keep the split calculator and receipt reader standalone. Write the failing test first for money logic. Database access goes through `SECURITY DEFINER` RPCs; the browser never reads or writes tables.
+Follow `factory/artifacts/PROJECT_PLAN.md`. M4–M6 complete the v1 scan, live split, breakdown, history, and keepalive flow. Keep the split calculator and receipt reader standalone. Write the failing test first for money logic. Database access goes through `SECURITY DEFINER` RPCs; the browser never reads or writes tables.
 
 ## Rules that must hold
 
