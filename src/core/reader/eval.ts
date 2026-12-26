@@ -18,16 +18,40 @@ export interface EvalSummary {
   runsDisagreed: number;
 }
 
+function chargeFingerprint(
+  charges: ReceiptReadOutput["fees"],
+): Array<[string, number | null]> {
+  return charges.map((charge) => [charge.label, charge.amountCents]);
+}
+
+function chargesMatch(
+  truth: ReceiptReadOutput["fees"],
+  actual: ReceiptReadOutput["fees"],
+): boolean {
+  if (truth.length !== actual.length) return false;
+  return truth.every((charge, index) => {
+    const other = actual[index];
+    return (
+      other !== undefined &&
+      charge.label === other.label &&
+      charge.amountCents === other.amountCents
+    );
+  });
+}
+
 function fingerprint(receipt: ReceiptReadOutput): string {
   return JSON.stringify({
     items: receipt.items.map((item) => [item.name, item.quantity, item.lineTotalCents]),
-    discounts: receipt.discounts.map((charge) => [charge.label, charge.amountCents]),
-    fees: receipt.fees.map((charge) => [charge.label, charge.amountCents]),
-    taxes: receipt.taxes.map((charge) => [charge.label, charge.amountCents]),
+    discounts: chargeFingerprint(receipt.discounts),
+    fees: chargeFingerprint(receipt.fees),
+    serviceCharges: chargeFingerprint(receipt.serviceCharges),
+    taxes: chargeFingerprint(receipt.taxes),
     subtotalCents: receipt.subtotalCents,
     printedTipCents: receipt.printedTipCents,
     printedTotalCents: receipt.printedTotalCents,
-    autoGratuity: receipt.autoGratuity?.amountCents ?? null,
+    autoGratuity: receipt.autoGratuity
+      ? [receipt.autoGratuity.label, receipt.autoGratuity.amountCents]
+      : null,
   });
 }
 
@@ -56,8 +80,12 @@ export function scoreReceipt(input: {
     truth.subtotalCents === first.subtotalCents &&
     truth.printedTotalCents === first.printedTotalCents &&
     (truth.printedTipCents ?? 0) === (first.printedTipCents ?? 0) &&
-    truth.taxes.reduce((sum, tax) => sum + (tax.amountCents ?? 0), 0) ===
-      first.taxes.reduce((sum, tax) => sum + (tax.amountCents ?? 0), 0);
+    chargesMatch(truth.taxes, first.taxes) &&
+    chargesMatch(truth.fees, first.fees) &&
+    chargesMatch(truth.serviceCharges, first.serviceCharges) &&
+    chargesMatch(truth.discounts, first.discounts) &&
+    (truth.autoGratuity?.label ?? null) === (first.autoGratuity?.label ?? null) &&
+    (truth.autoGratuity?.amountCents ?? null) === (first.autoGratuity?.amountCents ?? null);
   const fullyCorrect =
     wrongLines === 0 && missingOrInventedLines === 0 && amountsMatch;
   const addUp = checkAddUp(first);

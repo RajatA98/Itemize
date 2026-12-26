@@ -6,11 +6,15 @@ import {
   type ReceiptReader,
 } from "./contract";
 import { bytesToBase64, parseModelJson } from "./normalize";
+import { DEFAULT_READER_TIMEOUT_MS } from "./timeout";
+
+export { DEFAULT_READER_TIMEOUT_MS };
 
 export interface GeminiReaderOptions {
   apiKey: string;
   fetchFn?: typeof fetch;
   log?: (message: string) => void;
+  timeoutMs?: number;
 }
 
 export function createGeminiReader(options: GeminiReaderOptions): ReceiptReader {
@@ -19,6 +23,7 @@ export function createGeminiReader(options: GeminiReaderOptions): ReceiptReader 
   }
   const fetchFn = options.fetchFn ?? fetch;
   const log = options.log ?? (() => undefined);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_READER_TIMEOUT_MS;
 
   return {
     provider: "gemini",
@@ -51,6 +56,7 @@ export function createGeminiReader(options: GeminiReaderOptions): ReceiptReader 
               responseJsonSchema: RECEIPT_JSON_SCHEMA,
             },
           }),
+          signal: AbortSignal.timeout(timeoutMs),
         },
       );
       if (!response.ok) {

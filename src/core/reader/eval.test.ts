@@ -62,6 +62,46 @@ describe("eval harness scoring (FR-40)", () => {
     expect(score.asked).toBe(true);
   });
 
+  it("does not count a wrong fee, discount, service charge, or auto-grat as fully correct", () => {
+    const truth = sample({
+      discounts: [{ label: "Happy hour", amountCents: 100, unsure: false }],
+      fees: [{ label: "Card fee", amountCents: 50, unsure: false }],
+      serviceCharges: [{ label: "Service", amountCents: 200, unsure: false }],
+      autoGratuity: { label: "Auto grat", amountCents: 300, unsure: false },
+      printedTotalCents: 890,
+    });
+    const wrongFee = sample({
+      discounts: [{ label: "Happy hour", amountCents: 100, unsure: false }],
+      fees: [{ label: "Card fee", amountCents: 75, unsure: false }],
+      serviceCharges: [{ label: "Service", amountCents: 200, unsure: false }],
+      autoGratuity: { label: "Auto grat", amountCents: 300, unsure: false },
+      printedTotalCents: 890,
+    });
+    const score = scoreReceipt({
+      truth,
+      first: wrongFee,
+      second: wrongFee,
+    });
+    expect(score.fullyCorrect).toBe(false);
+  });
+
+  it("treats fee, discount, service charge, and auto-grat differences as run disagreement", () => {
+    const first = sample({
+      fees: [{ label: "Card fee", amountCents: 50, unsure: false }],
+      printedTotalCents: 490,
+    });
+    const second = sample({
+      fees: [{ label: "Card fee", amountCents: 80, unsure: false }],
+      printedTotalCents: 490,
+    });
+    const score = scoreReceipt({
+      truth: first,
+      first,
+      second,
+    });
+    expect(score.runsAgree).toBe(false);
+  });
+
   it("summarizes a batch without inventing accuracy claims", () => {
     const summary = summarizeEval([
       scoreReceipt({ truth: sample(), first: sample(), second: sample() }),

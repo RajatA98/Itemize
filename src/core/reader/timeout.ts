@@ -1,0 +1,1 @@
+export const DEFAULT_READER_TIMEOUT_MS = 30_000;

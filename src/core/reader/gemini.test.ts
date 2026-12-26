@@ -51,6 +51,28 @@ describe("Gemini 3.1 Flash-Lite adapter", () => {
     expect(logs.join("\n")).not.toContain("secret-gemini-key");
     expect(logs.join("\n")).not.toContain("AQIDBA==");
     expect(logs.join("\n")).not.toMatch(/Soup/);
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("aborts a hung Gemini request when the timeout elapses", async () => {
+    const fetchFn = vi.fn((_url: string, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(init.signal?.reason ?? new Error("aborted"));
+        });
+      });
+    });
+    const reader = createGeminiReader({
+      apiKey: "secret-gemini-key",
+      fetchFn: fetchFn as unknown as typeof fetch,
+      timeoutMs: 20,
+    });
+    await expect(
+      reader.read({
+        contractVersion: "1.0",
+        images: [{ mimeType: "image/jpeg", bytes: new Uint8Array([1]) }],
+      }),
+    ).rejects.toThrow();
   });
 
   it("requires GEMINI_API_KEY", () => {

@@ -7,9 +7,12 @@ import {
 } from "./contract";
 import { bytesToBase64, parseModelJson } from "./normalize";
 
+import { DEFAULT_READER_TIMEOUT_MS } from "./timeout";
+
 export interface AnthropicReaderOptions {
   apiKey: string;
   fetchFn?: typeof fetch;
+  timeoutMs?: number;
 }
 
 export function createAnthropicReader(options: AnthropicReaderOptions): ReceiptReader {
@@ -17,6 +20,7 @@ export function createAnthropicReader(options: AnthropicReaderOptions): ReceiptR
     throw new Error("ANTHROPIC_API_KEY is required for the Anthropic receipt reader");
   }
   const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_READER_TIMEOUT_MS;
 
   return {
     provider: "anthropic",
@@ -51,6 +55,7 @@ export function createAnthropicReader(options: AnthropicReaderOptions): ReceiptR
             },
           },
         }),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!response.ok) {
         throw new Error(`Anthropic receipt read failed with status ${response.status}`);

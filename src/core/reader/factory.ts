@@ -26,11 +26,19 @@ export function createReceiptReader(
       },
     };
   }
+  const timeoutRaw = env.RECEIPT_READER_TIMEOUT_MS;
+  const timeoutMs =
+    timeoutRaw !== undefined && timeoutRaw.trim() !== ""
+      ? Number(timeoutRaw)
+      : undefined;
+  if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
+    throw new Error("RECEIPT_READER_TIMEOUT_MS must be a positive number of milliseconds");
+  }
   if (provider === "gemini") {
-    return createGeminiReader({ apiKey: env.GEMINI_API_KEY ?? "" });
+    return createGeminiReader({ apiKey: env.GEMINI_API_KEY ?? "", timeoutMs });
   }
   if (provider === "anthropic") {
-    return createAnthropicReader({ apiKey: env.ANTHROPIC_API_KEY ?? "" });
+    return createAnthropicReader({ apiKey: env.ANTHROPIC_API_KEY ?? "", timeoutMs });
   }
-  return createOpenAIReader({ apiKey: env.OPENAI_API_KEY ?? "" });
+  return createOpenAIReader({ apiKey: env.OPENAI_API_KEY ?? "", timeoutMs });
 }
