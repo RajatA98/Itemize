@@ -1,7 +1,11 @@
 import type { ReceiptCharge, ReceiptReadOutput } from "./contract";
 
+export type SubtotalInclusion = "discounts" | "fees" | "serviceCharges" | "autoGratuity";
+
 export interface AddUpResult {
   ok: boolean;
+  /** Groups the restaurant had already counted in its printed subtotal. */
+  includedInSubtotal: SubtotalInclusion[];
   itemsSumCents: number | null;
   subtotalDiscrepancyCents: number | null;
   computedTotalCents: number | null;
@@ -21,6 +25,27 @@ function sumKnown(amounts: Array<number | null>): { sum: number; missing: boolea
     }
   }
   return { sum, missing };
+}
+
+/**
+ * Some restaurants print a subtotal that already has the discount taken off or
+ * the gratuity added. Accept that only when it explains the subtotal AND the
+ * printed total to the cent, so a real misread is never excused.
+ */
+function findIncludedInSubtotal(
+  subtotalGapCents: number,
+  totalGapCents: number,
+  signedGroups: Array<[SubtotalInclusion, number]>,
+): SubtotalInclusion[] {
+  const groups = signedGroups.filter(([, cents]) => cents !== 0);
+  for (let mask = 1; mask < 1 << groups.length; mask += 1) {
+    const chosen = groups.filter((_, index) => mask & (1 << index));
+    const cents = chosen.reduce((sum, [, amount]) => sum + amount, 0);
+    if (subtotalGapCents + cents === 0 && totalGapCents - cents === 0) {
+      return chosen.map(([name]) => name);
+    }
+  }
+  return [];
 }
 
 function chargeAmounts(charges: ReceiptCharge[]): Array<number | null> {
@@ -60,11 +85,6 @@ export function checkAddUp(receipt: ReceiptReadOutput): AddUpResult {
   let subtotalDiscrepancyCents: number | null = null;
   if (itemsSumCents !== null && receipt.subtotalCents !== null) {
     subtotalDiscrepancyCents = itemsSumCents - receipt.subtotalCents;
-    if (subtotalDiscrepancyCents !== 0) {
-      messages.push(
-        `Line items sum to ${itemsSumCents} cents but the printed subtotal is ${receipt.subtotalCents} cents (off by ${subtotalDiscrepancyCents} cents).`,
-      );
-    }
   } else {
     messages.push("Cannot check items against the subtotal because an amount is missing.");
   }
@@ -79,6 +99,7 @@ export function checkAddUp(receipt: ReceiptReadOutput): AddUpResult {
       : sumKnown([receipt.autoGratuity.amountCents]);
   const tipCents = receipt.printedTipCents ?? 0;
 
+  let includedInSubtotal: SubtotalInclusion[] = [];
   let computedTotalCents: number | null = null;
   let totalDiscrepancyCents: number | null = null;
   if (
@@ -99,6 +120,19 @@ export function checkAddUp(receipt: ReceiptReadOutput): AddUpResult {
       autoGrat.sum +
       tipCents;
     totalDiscrepancyCents = computedTotalCents - receipt.printedTotalCents;
+    if (subtotalDiscrepancyCents !== null && subtotalDiscrepancyCents !== 0) {
+      includedInSubtotal = findIncludedInSubtotal(subtotalDiscrepancyCents, totalDiscrepancyCents, [
+        ["discounts", -discounts.sum],
+        ["fees", fees.sum],
+        ["serviceCharges", services.sum],
+        ["autoGratuity", autoGrat.sum],
+      ]);
+      if (includedInSubtotal.length > 0) {
+        subtotalDiscrepancyCents = 0;
+        totalDiscrepancyCents = 0;
+        computedTotalCents = receipt.printedTotalCents;
+      }
+    }
     if (totalDiscrepancyCents !== 0) {
       messages.push(
         `Subtotal, tax, fees, discounts and tip come to ${computedTotalCents} cents but the printed total is ${receipt.printedTotalCents} cents (off by ${totalDiscrepancyCents} cents).`,
@@ -106,6 +140,12 @@ export function checkAddUp(receipt: ReceiptReadOutput): AddUpResult {
     }
   } else {
     messages.push("Cannot check the printed total because an amount is missing.");
+  }
+
+  if (itemsSumCents !== null && subtotalDiscrepancyCents !== null && subtotalDiscrepancyCents !== 0) {
+    messages.unshift(
+      `Line items sum to ${itemsSumCents} cents but the printed subtotal is ${receipt.subtotalCents} cents (off by ${subtotalDiscrepancyCents} cents).`,
+    );
   }
 
   const uniqueUnsure = [...new Set(unsureLines)];
@@ -120,6 +160,7 @@ export function checkAddUp(receipt: ReceiptReadOutput): AddUpResult {
 
   return {
     ok,
+    includedInSubtotal,
     itemsSumCents,
     subtotalDiscrepancyCents,
     computedTotalCents,

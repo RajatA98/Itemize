@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PasscodeGate } from "@/components/PasscodeGate";
 import type { ReceiptReadOutput } from "@/core/reader";
 import { formatCents, parseDollarsToCents, centsToInput } from "@/lib/money";
@@ -48,6 +48,9 @@ export default function NewBillPage() {
   const [error, setError] = useState<string | null>(null);
   const [payerName, setPayerName] = useState("");
   const [manualOnly, setManualOnly] = useState(false);
+  // Kept in this browser tab only, so the payer can check lines against the photo.
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  useEffect(() => () => photoUrls.forEach((url) => URL.revokeObjectURL(url)), [photoUrls]);
   const check = useMemo(() => (draft ? checkDraft(draft) : null), [draft]);
   const autoGrat = draft ? autoGratPresent(draft) : false;
 
@@ -62,8 +65,10 @@ export default function NewBillPage() {
     setError(null);
     try {
       const reads: ReceiptReadOutput[] = [];
+      const photos: Blob[] = [];
       for (const file of Array.from(files)) {
         const shrunk = await shrinkPhoto(file);
+        photos.push(shrunk);
         const form = new FormData();
         form.set("passcode", passcode);
         form.set("image", shrunk, "receipt.jpg");
@@ -87,6 +92,7 @@ export default function NewBillPage() {
         reads.push(body.receipt);
       }
       setDraft(draftFromReceipt(mergeReceiptReads(reads)));
+      setPhotoUrls(photos.map((photo) => URL.createObjectURL(photo)));
     } catch (scanError) {
       setError(scanError instanceof Error ? scanError.message : "Scan failed.");
     } finally {
@@ -188,8 +194,24 @@ export default function NewBillPage() {
               }`}
             >
               {check.ok
-                ? "The receipt adds up. You can create the table."
+                ? photoUrls.length > 0
+                  ? "The receipt adds up. Check each item, quantity and price against the photo before you share."
+                  : "The receipt adds up. You can create the table."
                 : check.messages.join(" ")}
+            </div>
+          ) : null}
+
+          {photoUrls.length > 0 ? (
+            <div className="sticky top-2 z-10 max-h-[40vh] space-y-2 overflow-auto rounded-2xl border border-stone-300 bg-stone-100 p-2 shadow-sm">
+              {photoUrls.map((url, index) => (
+                // eslint-disable-next-line @next/next/no-img-element -- local blob URL
+                <img
+                  key={url}
+                  src={url}
+                  alt={`Receipt photo ${index + 1}`}
+                  className="w-full rounded-xl"
+                />
+              ))}
             </div>
           ) : null}
 
@@ -505,7 +527,10 @@ export default function NewBillPage() {
           <button
             type="button"
             className="text-sm underline"
-            onClick={() => setDraft(null)}
+            onClick={() => {
+              setDraft(null);
+              setPhotoUrls([]);
+            }}
           >
             Start over
           </button>
