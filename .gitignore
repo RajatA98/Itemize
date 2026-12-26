@@ -1,0 +1,6 @@
+.claude/council-cache/
+.env
+.env.*
+!.env.example
+.DS_Store
+/receipts/
