@@ -52,6 +52,16 @@ describe("eval retries", () => {
     expect(calls).toBe(3);
   });
 
+  it("retries a timeout", async () => {
+    let calls = 0;
+    const result = await withRetry(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("The operation was aborted due to timeout");
+      return "read";
+    }, noWait);
+    expect(result).toBe("read");
+  });
+
   it("does not retry a rejected key", async () => {
     let calls = 0;
     await expect(
