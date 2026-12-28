@@ -87,4 +87,57 @@ describe("fixed-code add-up check (FR-4, FR-5, FR-6b)", () => {
     expect(result.ok).toBe(false);
     expect(result.unsureLines.length).toBeGreaterThan(0);
   });
+
+  it("accepts a printed subtotal that already has the discount taken off", () => {
+    const result = checkAddUp(
+      receipt({
+        discounts: [{ label: "10%", amountCents: 200, unsure: false }],
+        serviceCharges: [{ label: "Service 18%", amountCents: 324, unsure: false }],
+        subtotalCents: 1800,
+        printedTipCents: null,
+        printedTotalCents: 2284,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.computedTotalCents).toBe(2284);
+    expect(result.includedInSubtotal).toEqual(["discounts"]);
+  });
+
+  it("accepts a printed subtotal that already includes the gratuity", () => {
+    const result = checkAddUp(
+      receipt({
+        autoGratuity: { label: "Gratuity", amountCents: 300, unsure: false },
+        subtotalCents: 2300,
+        printedTipCents: null,
+        printedTotalCents: 2460,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.includedInSubtotal).toEqual(["autoGratuity"]);
+  });
+
+  it("does not excuse a subtotal gap unless the printed total also adds up", () => {
+    const result = checkAddUp(
+      receipt({
+        discounts: [{ label: "10%", amountCents: 200, unsure: false }],
+        subtotalCents: 1800,
+        printedTipCents: null,
+        printedTotalCents: 1961,
+      }),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.includedInSubtotal).toEqual([]);
+  });
+
+  it("still flags an unsure line when the subtotal already includes a discount", () => {
+    const result = checkAddUp(
+      receipt({
+        discounts: [{ label: "10%", amountCents: 200, unsure: true }],
+        subtotalCents: 1800,
+        printedTipCents: null,
+        printedTotalCents: 1960,
+      }),
+    );
+    expect(result.ok).toBe(false);
+  });
 });

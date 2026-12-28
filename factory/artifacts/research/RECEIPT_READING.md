@@ -98,6 +98,21 @@ Set a monthly spending limit with the provider and a daily scan limit in Itemize
 
 Twenty receipts is enough to choose a starting model. It is too few to publish an accuracy claim.
 
+## Test results: Gemini 3.1 Flash-Lite, free tier (2026-12-26)
+
+20 public US restaurant receipts, first read scored. 19 came from one run; receipt 1154 timed out in that run and was scored on its own afterwards.
+
+| Result | Receipts |
+|---|---|
+| Fully correct | 15 |
+| Wrong, but the app flagged it | 3 (1099, 1151, 1162) |
+| Counted as a silent mistake | 2 (1056, 1112) |
+
+- **The strict bar of zero was not met.** Neither silent mistake changes what anyone owes. On 1056 the total was cut off and the reader filled in the right amount instead of leaving it blank. On 1112 it filed a resort tax as a fee, which splits the same way.
+- **On 1099 and 1162 prices slid down one line,** so most lines were wrong. The add-up check caught both. Both reads gave the same answer, so a second read by the same model would not have helped.
+- **Speed:** most reads took 2 to 8 seconds, but some hit the 30-second timeout and one was rate limited (429). A second full run was stopped partway because of this.
+- Claude Haiku 5.5 and GPT-6 Luna have not been tested.
+
 ## Limitations
 
 - Costs per receipt are estimates, and speed was not measured.

@@ -17,7 +17,7 @@ One person pays a restaurant bill, photographs the receipt and shares a link. Ev
 | Technology research | Done: `factory/artifacts/PRESEARCH.md`, `research/RECEIPT_READING.md` |
 | Decide | Done: `factory/artifacts/LOCKED_DECISIONS.md` |
 | Plan | Done: `factory/artifacts/PROJECT_PLAN.md` |
-| Build | **Active.** M0–M3 are on `main`. M4–M6 (scan, live split, breakdown, keepalive) are in progress on a branch. Follow `PROJECT_PLAN.md`. |
+| Build | M0–M6 code is on `main`. Not deployed yet. **M7 (reader test) is active.** Follow `PROJECT_PLAN.md`. |
 | Review, Security, Ship | Not started |
 
 ## Decided
@@ -35,11 +35,15 @@ These were settled after the PRD was written. Where they differ from it, follow 
 
 ## Next step
 
-Follow `factory/artifacts/PROJECT_PLAN.md`. M4–M6 complete the v1 scan, live split, breakdown, history, and keepalive flow. Keep the split calculator and receipt reader standalone. Write the failing test first for money logic. Database access goes through `SECURITY DEFINER` RPCs; the browser never reads or writes tables.
+1. Run the reader test: `npm run eval:receipts -- <absolute path to the test receipts>`. It needs a reader key in `.env.local`. The bar is zero silent mistakes.
+2. Create the owner's own Supabase project, deploy to Vercel, then try it on real phones.
+
+Keep the split calculator and receipt reader standalone. Write the failing test first for money logic. Database access goes through `SECURITY DEFINER` RPCs; the browser never reads or writes tables.
 
 ## Rules that must hold
 
 - **Never silently wrong.** If the numbers don't add up or a line is unclear, ask the payer. Never guess, drop or invent a line.
+- **Zero silent mistakes** is the bar for any receipt reader: a wrong read that the app does not flag fails it. The payer still checks every line against the photo, because the math cannot catch a price on the wrong item or a wrong quantity.
 - **The AI only reads.** Ordinary code does every total, split, tax, tip and rounding calculation.
 - **Money is whole cents,** never decimals. Shares must add up exactly to the bill.
 - **Itemize never moves money.** It only links to payment apps.

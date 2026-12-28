@@ -24,19 +24,79 @@ function chargeFingerprint(
   return charges.map((charge) => [charge.label, charge.amountCents]);
 }
 
-function chargesMatch(
-  truth: ReceiptReadOutput["fees"],
-  actual: ReceiptReadOutput["fees"],
-): boolean {
-  if (truth.length !== actual.length) return false;
-  return truth.every((charge, index) => {
-    const other = actual[index];
-    return (
-      other !== undefined &&
-      charge.label === other.label &&
-      charge.amountCents === other.amountCents
-    );
-  });
+function amountsOf(charges: ReceiptReadOutput["fees"]): string {
+  return charges
+    .map((charge) => charge.amountCents)
+    .filter((amount) => amount !== 0)
+    .sort((a, b) => (a ?? -1) - (b ?? -1))
+    .join(",");
+}
+
+/** Fees, service charges and gratuity split the same way, so the bucket is not scored. */
+function mandatoryCharges(receipt: ReceiptReadOutput): ReceiptReadOutput["fees"] {
+  return [
+    ...receipt.fees,
+    ...receipt.serviceCharges,
+    ...(receipt.autoGratuity ? [receipt.autoGratuity] : []),
+  ];
+}
+
+function plainName(name: string): string {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/** A diner would recognise it: same name, extra detail, or a few misread letters. */
+function namesMatch(a: string, b: string): boolean {
+  const left = plainName(a);
+  const right = plainName(b);
+  if (left === right) return true;
+  if (!left || !right) return false;
+  if (` ${left} `.includes(` ${right} `) || ` ${right} `.includes(` ${left} `)) return true;
+  return editDistance(left, right) <= Math.floor(Math.max(left.length, right.length) * 0.2);
+}
+
+type Item = ReceiptReadOutput["items"][number];
+
+function compareItems(
+  truth: Item[],
+  actual: Item[],
+): { wrongLines: number; missingOrInventedLines: number } {
+  let expected = truth.filter((item) => item.lineTotalCents !== 0);
+  const unmatched = actual.filter((item) => item.lineTotalCents !== 0);
+  const take = (matches: (expected: Item, actual: Item) => boolean): number => {
+    const before = expected.length;
+    expected = expected.filter((item) => {
+      const index = unmatched.findIndex((other) => matches(item, other));
+      if (index === -1) return true;
+      unmatched.splice(index, 1);
+      return false;
+    });
+    return before - expected.length;
+  };
+  const sameNumbers = (a: Item, b: Item) =>
+    a.lineTotalCents === b.lineTotalCents && a.quantity === b.quantity;
+
+  take((a, b) => sameNumbers(a, b) && plainName(a.name) === plainName(b.name));
+  take((a, b) => sameNumbers(a, b) && namesMatch(a.name, b.name));
+  let wrongLines = take((a, b) => plainName(a.name) === plainName(b.name));
+  wrongLines += take((a, b) => namesMatch(a.name, b.name));
+  return { wrongLines, missingOrInventedLines: expected.length + unmatched.length };
 }
 
 function fingerprint(receipt: ReceiptReadOutput): string {
@@ -61,31 +121,19 @@ export function scoreReceipt(input: {
   second: ReceiptReadOutput;
 }): ReceiptScore {
   const { truth, first, second } = input;
-  let wrongLines = 0;
-  const compared = Math.max(truth.items.length, first.items.length);
-  for (let index = 0; index < compared; index += 1) {
-    const expected = truth.items[index];
-    const actual = first.items[index];
-    if (!expected || !actual) continue;
-    if (
-      expected.name !== actual.name ||
-      expected.quantity !== actual.quantity ||
-      expected.lineTotalCents !== actual.lineTotalCents
-    ) {
-      wrongLines += 1;
-    }
-  }
-  const missingOrInventedLines = Math.abs(truth.items.length - first.items.length);
+  const { wrongLines, missingOrInventedLines } = compareItems(truth.items, first.items);
+  const itemsSum = truth.items.reduce((sum, item) => sum + (item.lineTotalCents ?? 0), 0);
+  const subtotalMatches =
+    truth.subtotalCents === first.subtotalCents ||
+    // No subtotal is printed, and the reader filled in the exact sum of the items.
+    (truth.subtotalCents === null && first.subtotalCents === itemsSum);
   const amountsMatch =
-    truth.subtotalCents === first.subtotalCents &&
+    subtotalMatches &&
     truth.printedTotalCents === first.printedTotalCents &&
     (truth.printedTipCents ?? 0) === (first.printedTipCents ?? 0) &&
-    chargesMatch(truth.taxes, first.taxes) &&
-    chargesMatch(truth.fees, first.fees) &&
-    chargesMatch(truth.serviceCharges, first.serviceCharges) &&
-    chargesMatch(truth.discounts, first.discounts) &&
-    (truth.autoGratuity?.label ?? null) === (first.autoGratuity?.label ?? null) &&
-    (truth.autoGratuity?.amountCents ?? null) === (first.autoGratuity?.amountCents ?? null);
+    amountsOf(truth.taxes) === amountsOf(first.taxes) &&
+    amountsOf(truth.discounts) === amountsOf(first.discounts) &&
+    amountsOf(mandatoryCharges(truth)) === amountsOf(mandatoryCharges(first));
   const fullyCorrect =
     wrongLines === 0 && missingOrInventedLines === 0 && amountsMatch;
   const addUp = checkAddUp(first);

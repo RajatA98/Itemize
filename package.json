@@ -9,7 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "eval:receipts": "tsx scripts/eval-receipts.ts"
+    "eval:receipts": "tsx --env-file-if-exists=.env.local scripts/eval-receipts.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

@@ -117,4 +117,71 @@ describe("eval harness scoring (FR-40)", () => {
     expect(summary.fullyCorrect).toBe(1);
     expect(summary.asked).toBeGreaterThanOrEqual(1);
   });
+
+  const two = () =>
+    sample({
+      items: [
+        { name: "Pulled Pork Sand", quantity: 1, lineTotalCents: 850, unsure: false },
+        { name: "Fountain Soda", quantity: 2, lineTotalCents: 450, unsure: false },
+      ],
+      subtotalCents: 1300,
+      printedTotalCents: 1340,
+    });
+  const score = (truth: ReceiptReadOutput, read: ReceiptReadOutput) =>
+    scoreReceipt({ truth, first: read, second: read });
+
+  it("ignores extra $0.00 lines, letter case and line order", () => {
+    const read = two();
+    read.items = [
+      { name: "FOUNTAIN SODA", quantity: 2, lineTotalCents: 450, unsure: false },
+      { name: "*Reg", quantity: 1, lineTotalCents: 0, unsure: false },
+      { name: "Pulled Pork Sand.", quantity: 1, lineTotalCents: 850, unsure: false },
+    ];
+    const result = score(two(), read);
+    expect(result.fullyCorrect).toBe(true);
+    expect(result.wrongLines).toBe(0);
+    expect(result.missingOrInventedLines).toBe(0);
+  });
+
+  it("counts prices swapped between items as silent mistakes", () => {
+    const read = two();
+    read.items = [
+      { name: "Pulled Pork Sand", quantity: 1, lineTotalCents: 450, unsure: false },
+      { name: "Fountain Soda", quantity: 2, lineTotalCents: 850, unsure: false },
+    ];
+    const result = score(two(), read);
+    expect(result.wrongLines).toBe(2);
+    expect(result.wrongButPassedChecks).toBe(true);
+  });
+
+  it("counts a wrong quantity as a silent mistake", () => {
+    const read = two();
+    read.items[1].quantity = 1;
+    const result = score(two(), read);
+    expect(result.wrongLines).toBe(1);
+    expect(result.wrongButPassedChecks).toBe(true);
+  });
+
+  it("counts one missing and one invented line separately", () => {
+    const read = two();
+    read.items[1] = { name: "Cheesecake", quantity: 1, lineTotalCents: 450, unsure: false };
+    expect(score(two(), read).missingOrInventedLines).toBe(2);
+  });
+
+  it("does not care whether a mandatory charge is called service or gratuity", () => {
+    const truth = sample({
+      serviceCharges: [{ label: "Service Charge (18%)", amountCents: 72, unsure: false }],
+      printedTotalCents: 512,
+    });
+    const read = sample({
+      autoGratuity: { label: "Service", amountCents: 72, unsure: false },
+      printedTotalCents: 512,
+    });
+    expect(score(truth, read).fullyCorrect).toBe(true);
+  });
+
+  it("does not forgive an invented total", () => {
+    const truth = sample({ printedTotalCents: null });
+    expect(score(truth, sample()).wrongButPassedChecks).toBe(true);
+  });
 });

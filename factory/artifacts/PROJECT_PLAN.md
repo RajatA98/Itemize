@@ -124,9 +124,9 @@ Status: in progress on a branch.
 - **Done when:** v1 is live on Vercel and a real group dinner runs start to finish.
 
 ### M7. Reader test (can run alongside M2 to M6)
-- Rajat collects about 20 receipts, covers card digits and names, and records the right answers.
+- Use the 20-receipt test set of public US restaurant receipts (ExpressExpense, MIT license), kept outside the repo with checked answers.
 - Run the candidates on all 20, twice each, and record the measures in `RECEIPT_READING.md`.
-- Pick the starting model with the fewest wrong results that passed the checks.
+- Reject any model with a wrong result that passed the checks (the bar is zero). Among the rest, pick the one that asks the payer least, then the cheapest.
 - **Done when:** the provider choice is recorded in `LOCKED_DECISIONS.md`.
 
 ## Open questions

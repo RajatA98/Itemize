@@ -41,11 +41,12 @@ function newId(prefix: string): string {
 function chargeFromReceipt(
   kind: DraftCharge["kind"],
   charge: ReceiptCharge,
+  onlyTax = false,
 ): DraftCharge {
   const appliesTo =
     charge.appliesTo === "food" || charge.appliesTo === "liquor" || charge.appliesTo === "all"
       ? charge.appliesTo
-      : kind === "tax"
+      : kind === "tax" && !(onlyTax && charge.appliesTo === undefined)
         ? "unknown"
         : "all";
   return {
@@ -90,7 +91,7 @@ export function draftFromReceipt(receipt: ReceiptReadOutput): ReceiptDraft {
     ...receipt.discounts.map((charge) => chargeFromReceipt("discount", charge)),
     ...receipt.fees.map((charge) => chargeFromReceipt("fee", charge)),
     ...receipt.serviceCharges.map((charge) => chargeFromReceipt("service_charge", charge)),
-    ...receipt.taxes.map((charge) => chargeFromReceipt("tax", charge)),
+    ...receipt.taxes.map((charge) => chargeFromReceipt("tax", charge, receipt.taxes.length === 1)),
   ];
   if (receipt.autoGratuity) {
     charges.push(chargeFromReceipt("auto_grat", receipt.autoGratuity));
